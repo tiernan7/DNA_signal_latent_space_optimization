@@ -4,6 +4,7 @@ import json
 import torch
 from torch import tensor
 from torch.utils.data import Dataset
+from itertools import product
 
 def random_sequence(length, rng):
     alphabet = ['A', 'T', 'C', 'G']
@@ -72,6 +73,24 @@ def generate_examples(n, length, seed=42):
     return examples
 
 
+def generate_all_examples(length):
+    """
+    Return all possible sequences of a given length and their corresponding one-hot encodings and pair probabilities.
+    """
+    alphabet = ['A', 'T', 'C', 'G']
+    examples = []
+    for seq_tuple in product(alphabet, repeat=length):
+        seq = ''.join(seq_tuple)
+        oh = one_hot(seq)
+        pairs = nupack_dotplot(seq)
+        examples.append(
+            {
+                'sequence' : seq,
+                "x" : tensor(oh, dtype=torch.float32),
+                "y" : tensor(pairs, dtype=torch.float32)
+            }
+        )
+    return examples
 
 def reconstruct_sequence(indices):
     """

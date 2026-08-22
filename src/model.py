@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 
 
-class DNAEncoder(nn.Module):
+class DNAEncoder_Dummy(nn.Module):
     def __init__(self, seq_length, latent_dim):
         super().__init__()
 
@@ -29,7 +29,7 @@ class DNAEncoder(nn.Module):
         return z
 
 
-class DNADecoder(nn.Module):
+class DNADecoder_Dummy(nn.Module):
     def __init__(self, seq_length, latent_dim):
         super().__init__()
 
@@ -37,7 +37,9 @@ class DNADecoder(nn.Module):
         self.latent_dim = latent_dim
 
         self.decoder = nn.Sequential(
-            nn.Linear(latent_dim, 2 * seq_length),
+            nn.Linear(latent_dim, seq_length),
+            nn.ReLU(),
+            nn.Linear(seq_length, 2 * seq_length),
             nn.ReLU(),
             nn.Linear(2 * seq_length, seq_length * 4)
         )
@@ -61,15 +63,17 @@ class DNADecoder(nn.Module):
 
 
 class FoldingModel(nn.Module):
-    def __init__(self, num_tasks, latent_dim):
+    def __init__(self, latent_dim):
         super().__init__()
 
-        self.num_tasks = num_tasks
+        self.latent_dim = latent_dim
 
         self.predictor = nn.Sequential(
-            nn.Linear(latent_dim, 64),
+            nn.Linear(self.latent_dim, 2 * self.latent_dim),
             nn.ReLU(),
-            nn.Linear(64, num_tasks),
+            nn.Linear(2 * self.latent_dim, 2 * self.latent_dim),
+            nn.ReLU(),
+            nn.Linear(2 * self.latent_dim, 1),
             nn.Sigmoid()
         )
 
@@ -79,23 +83,15 @@ class FoldingModel(nn.Module):
 
 
 class DNAFoldingAutoencoder(nn.Module):
-    def __init__(self, seq_length, latent_dim, num_tasks):
+    def __init__(self, models, seq_length, latent_dim):
+        encoder, decoder, folding = models
         super().__init__()
 
-        self.encoder = DNAEncoder(
-            seq_length=seq_length,
-            latent_dim=latent_dim
-        )
+        self.encoder = encoder
+    
+        self.decoder = decoder
 
-        self.decoder = DNADecoder(
-            seq_length=seq_length,
-            latent_dim=latent_dim
-        )
-
-        self.folding_model = FoldingModel(
-            num_tasks=num_tasks,
-            latent_dim=latent_dim
-        )
+        self.folding_model = folding
 
     def forward(self, x):
         """
@@ -111,3 +107,66 @@ class DNAFoldingAutoencoder(nn.Module):
         pred = self.folding_model(z)
 
         return recon, pred
+    
+class DNAEncoder_Transformer(nn.Module):
+    def __init__(
+        self,
+        seq_length,
+        latent_dim,
+        d_model=64,
+        nhead=4,
+        num_layers=2,
+    ):
+        super().__init__()
+
+        self.seq_length = seq_length
+
+        # [B, L, 4] -> [B, L, d_model]
+        self.embedding = nn.Linear(4, d_model)
+
+        self.cls_token = nn.Parameter(
+            torch.zeros(1, 1, d_model)
+        )
+
+        self.position_embedding = nn.Parameter(
+            torch.randn(1, seq_length + 1, d_model) * 0.02
+        )
+
+        layer = nn.TransformerEncoderLayer(
+            d_model=d_model,
+            nhead=nhead,
+            dim_feedforward=4 * d_model,
+            activation="gelu",
+            batch_first=True,
+        )
+
+        self.transformer = nn.TransformerEncoder(
+            encoder_layer=layer,
+            num_layers=num_layers,
+        )
+
+        self.to_latent = nn.Linear(
+            d_model,
+            latent_dim,
+        )
+
+    def forward(self, x):
+        """
+        x: [B, L, 4]
+        returns: [B, latent_dim]
+        """
+        batch_size, seq_length, _ = x.shape
+
+        x = self.embedding(x.float())
+
+        cls = self.cls_token.expand(batch_size, -1, -1)
+        x = torch.cat([cls, x], dim=1)
+
+        x = x + self.position_embedding[:, :seq_length + 1]
+
+        x = self.transformer(x)
+
+        # Contextualized CLS representation
+        z = self.to_latent(x[:, 0])
+
+        return z

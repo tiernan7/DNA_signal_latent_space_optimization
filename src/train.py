@@ -16,12 +16,13 @@ class ExperimentConfig:
 
 
 
-def train_one_epoch(model, train_loader, optimizer, device, reconstruction_loss, prediction_loss, LAMBDA_PAIR):
+def train_epoch(model, train_loader, optimizer, device, reconstruction_loss, prediction_loss, LAMBDA_PAIR):
     model.train()
 
     epoch_losses = []
     recon_epoch_losses = []
     pred_epoch_losses = []
+    total_samples = 0
     for seq, oh, pairs in train_loader:
         oh = oh.to(device)
         pairs = pairs.to(device)
@@ -42,23 +43,27 @@ def train_one_epoch(model, train_loader, optimizer, device, reconstruction_loss,
 
         loss = recon_loss + LAMBDA_PAIR * pred_loss
 
+
         loss.backward()
         optimizer.step()
-        epoch_losses.append(loss.item())
-        recon_epoch_losses.append(recon_loss.item())
-        pred_epoch_losses.append(pred_loss.item())
+        total_samples += oh.shape[0]
+
+        epoch_losses.append(loss.item() * oh.shape[0])
+        recon_epoch_losses.append(recon_loss.item() * oh.shape[0])
+        pred_epoch_losses.append(pred_loss.item() * oh.shape[0])
     metrics = {
-        "loss": sum(epoch_losses) / len(epoch_losses),
-        "recon_loss": sum(recon_epoch_losses) / len(recon_epoch_losses),
-        "pred_loss": sum(pred_epoch_losses) / len(pred_epoch_losses)
+        "loss": sum(epoch_losses) / total_samples,
+        "recon_loss": sum(recon_epoch_losses) / total_samples,
+        "pred_loss": sum(pred_epoch_losses) / total_samples
     }
     return metrics
 
-def evaluate(model, val_loader, device, reconstruction_loss, prediction_loss, LAMBDA_PAIR):
+def validate_epoch(model, val_loader, device, reconstruction_loss, prediction_loss, LAMBDA_PAIR):
     model.eval()
     val_epoch_losses = []
     recon_val_epoch_losses = []
     pred_val_epoch_losses = []
+    total_samples = 0
     with torch.no_grad():
         for seq, oh, pairs in val_loader:
             oh = oh.to(device)
@@ -76,16 +81,17 @@ def evaluate(model, val_loader, device, reconstruction_loss, prediction_loss, LA
             unpaired = diag.mean(dim=-1)
             pred_loss = prediction_loss(pred, unpaired.unsqueeze(-1))
 
-            loss = recon_loss + LAMBDA_PAIR * pred_loss
+            loss = (recon_loss + LAMBDA_PAIR * pred_loss)
+            total_samples += oh.shape[0]
 
-            val_epoch_losses.append(loss.item())
-            recon_val_epoch_losses.append(recon_loss.item())
-            pred_val_epoch_losses.append(pred_loss.item())
+            val_epoch_losses.append(loss.item()  * oh.shape[0])
+            recon_val_epoch_losses.append(recon_loss.item() * oh.shape[0])
+            pred_val_epoch_losses.append(pred_loss.item() * oh.shape[0])
 
     metrics = {
-        "loss": sum(val_epoch_losses) / len(val_epoch_losses),
-        "recon_loss": sum(recon_val_epoch_losses) / len(recon_val_epoch_losses),
-        "pred_loss": sum(pred_val_epoch_losses) / len(pred_val_epoch_losses)
+        "loss": sum(val_epoch_losses) / total_samples,
+        "recon_loss": sum(recon_val_epoch_losses) / total_samples,
+        "pred_loss": sum(pred_val_epoch_losses) / total_samples
     }
     return metrics
 
@@ -117,7 +123,7 @@ def train_model(
 
     for epoch in range(model_config.max_epochs):
 
-        train_metrics = train_one_epoch(
+        train_metrics = train_epoch(
             model=model,
             train_loader=train_loader,
             optimizer=optimizer,
@@ -127,7 +133,7 @@ def train_model(
             LAMBDA_PAIR=model_config.lambda_pair
         )
 
-        val_metrics = evaluate(
+        val_metrics = validate_epoch(
             model=model,
             val_loader=val_loader,
             device=device,
