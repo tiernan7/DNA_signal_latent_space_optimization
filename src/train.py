@@ -11,7 +11,8 @@ class ExperimentConfig:
     batch_size: int = 32
     lambda_pair: float = 1.0
     max_epochs: int = int(1e4)
-    epsilon_stop: float = 1e-3
+    stop_tolerance: float = 1e-3
+    stop_patience: int = 10
     num_tasks: int = 1   # Number of scalar prediction tasks
 
 
@@ -120,6 +121,7 @@ def train_model(
 
     best_eval = None
     best_state = None
+    stop_iterations = 0
 
     for epoch in range(model_config.max_epochs):
 
@@ -152,12 +154,14 @@ def train_model(
         current_eval = val_metrics["loss"]
 
         # Save best model in memory
-        if best_eval is None or current_eval < best_eval:
+        if best_eval is None or current_eval - best_eval > model_config.stop_tolerance:
             best_eval = current_eval
             best_state = copy.deepcopy(model.state_dict())
+            stop_iterations = 0
+
 
         # Stop if validation has degraded sufficiently from the best
-        elif current_eval > best_eval + model_config.epsilon_stop:
+        elif current_eval > best_eval + model_config.epsilon_stop and stop_iterations >= model_config.stop_patience:
             model.load_state_dict(best_state)
 
             true_epochs = epoch + 1
@@ -168,6 +172,10 @@ def train_model(
             )
 
             return model, metrics, true_epochs
+
+        else:
+
+            stop_iterations += 1
 
         if (epoch + 1) % 100 == 0:
             print(
