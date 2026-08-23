@@ -154,14 +154,14 @@ def train_model(
         current_eval = val_metrics["loss"]
 
         # Save best model in memory
-        if best_eval is None or current_eval - best_eval > model_config.stop_tolerance:
+        if best_eval is None or current_eval < best_eval:
             best_eval = current_eval
             best_state = copy.deepcopy(model.state_dict())
             stop_iterations = 0
 
 
         # Stop if validation has degraded sufficiently from the best
-        elif current_eval > best_eval + model_config.epsilon_stop and stop_iterations >= model_config.stop_patience:
+        elif current_eval > best_eval + model_config.stop_tolerance and stop_iterations >= model_config.stop_patience:
             model.load_state_dict(best_state)
 
             true_epochs = epoch + 1

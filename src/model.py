@@ -13,9 +13,9 @@ class DNAEncoder_Dummy(nn.Module):
             nn.Flatten(),
             nn.Linear(seq_length * 4, seq_length * 2),
             nn.ReLU(),
-            nn.Linear(seq_length * 2, seq_length),
+            nn.Linear(seq_length * 2, seq_length * 2),
             nn.ReLU(),
-            nn.Linear(seq_length, latent_dim)
+            nn.Linear(seq_length * 2, latent_dim)
         )
 
     def forward(self, x):
